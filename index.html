@@ -169,6 +169,22 @@
       font-size: 14px;
     }
 
+    /* Ensure the model combobox matches the dark theme (only affects #model-select) */
+    #model-select {
+      background:blue;
+      color: var(--text);
+      -webkit-appearance: menulist;
+      appearance: menulist;
+    }
+    /* Style option items in the dropdown to keep dark background and readable text */
+    #model-select option {
+      background: linear-gradient(180deg, var(--panel), rgba(11,18,32,0.98));
+      color: var(--text);
+    }
+    /* Slightly dim when disabled (loading state) */
+    #model-select:disabled { opacity: 0.75; }
+    /* Improve dropdown arrow contrast on some Windows browsers */
+    #model-select::-ms-expand { filter: invert(1); }
     .chat-container {
       display: flex;
       flex-direction: column;
@@ -324,11 +340,91 @@
     const clearHistoryBtn = document.getElementById('clear-history');
     const topTitle = document.querySelector('.topbar .title');
 
+    // model persistence key
+    const SELECTED_MODEL_KEY = 'puter_selected_model';
+
     let conversations = [];
     let activeId = null;
     // Pending soft-deletions for undo
     let pendingDeletions = {};
     let pendingClearAll = null; 
+
+    // Ensure modelSelect starts disabled while we fetch list
+    modelSelect.disabled = true;
+
+    // Implement puter.ai.listModels(provider=null) if not present. This will try to call an API endpoint,
+    // and fall back to a static list if the request fails.
+    if (!window.puter) window.puter = {};
+    if (!puter.ai) puter.ai = {};
+    if (!puter.ai.listModels) {
+      puter.ai.listModels = async function(provider = null) {
+        // Try to fetch from a known endpoint; if it fails, return a safe fallback list.
+        try {
+          const base = 'https://api.puter.com/v1/models';
+          const url = provider ? `${base}?provider=${encodeURIComponent(provider)}` : base;
+          const resp = await fetch(url, { method: 'GET' });
+          if (resp.ok) {
+            const data = await resp.json();
+            // normalize possible shapes: { models: [...] } or [...]
+            let list = [];
+            if (Array.isArray(data)) list = data;
+            else if (Array.isArray(data.models)) list = data.models;
+            // Normalize to objects { id, name }
+            return list.map(m => ({ id: m.id || m.name || String(m), name: m.name || m.id || String(m) }));
+          }
+        } catch (err) {
+          // ignore - fallback below
+        }
+        // Fallback list (always available)
+        return [
+          { id: 'gpt-5-mini', name: 'gpt-5-mini' },
+          { id: 'gpt-4o', name: 'gpt-4o' },
+          { id: 'gpt-4', name: 'gpt-4' }
+        ];
+      };
+    }
+
+    // Populate the model select with available models and persist the selection
+    async function populateModelSelect(provider = null) {
+      modelSelect.disabled = true;
+      modelSelect.innerHTML = ''; // clear existing
+      const loading = document.createElement('option');
+      loading.textContent = 'Caricamento modelli...';
+      loading.value = '';
+      modelSelect.appendChild(loading);
+      try {
+        const models = await puter.ai.listModels(provider);
+        modelSelect.innerHTML = '';
+        if (!models || !models.length) throw new Error('Nessun modello disponibile');
+        const saved = localStorage.getItem(SELECTED_MODEL_KEY);
+        let foundSaved = false;
+        models.forEach(m => {
+          const o = document.createElement('option');
+          o.value = m.id;
+          o.textContent = m.name;
+          modelSelect.appendChild(o);
+          if (saved && saved === m.id) foundSaved = true;
+        });
+        // select saved or first one
+        if (foundSaved) modelSelect.value = saved;
+        else modelSelect.selectedIndex = 0;
+        modelSelect.disabled = false;
+        // persist on change
+        modelSelect.addEventListener('change', () => {
+          try { localStorage.setItem(SELECTED_MODEL_KEY, modelSelect.value); } catch(e) {}
+        });
+      } catch (err) {
+        modelSelect.innerHTML = '';
+        const opt = document.createElement('option');
+        opt.textContent = 'Errore nel caricamento';
+        opt.value = '';
+        modelSelect.appendChild(opt);
+        showToast('Impossibile caricare lista modelli');
+      }
+    }
+
+    // On load, populate model select (non-blocking)
+    populateModelSelect().catch(err => { console.error('populateModelSelect', err); });
 
     // Helpers
     function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
@@ -601,7 +697,7 @@
       const aiContentEl = aiNode.querySelector('.content');
 
       try {
-        const model = modelSelect.value;
+        const model = (modelSelect && modelSelect.value) ? modelSelect.value : (localStorage.getItem(SELECTED_MODEL_KEY) || 'gpt-5-mini');
         const resp = await puter.ai.chat(text, { model, stream: true });
         let aiText = '';
         for await (const part of resp) {
