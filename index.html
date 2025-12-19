@@ -398,16 +398,25 @@
         if (!models || !models.length) throw new Error('Nessun modello disponibile');
         const saved = localStorage.getItem(SELECTED_MODEL_KEY);
         let foundSaved = false;
+        // prefer a visible model name containing GPT-5.2 (matches the screenshot)
+        let preferredOption = null;
         models.forEach(m => {
           const o = document.createElement('option');
           o.value = m.id;
           o.textContent = m.name;
           modelSelect.appendChild(o);
           if (saved && saved === m.id) foundSaved = true;
+          if (!preferredOption && /gpt[-\s]*5\.2/i.test(String(m.name || ''))) preferredOption = o;
         });
-        // select saved or first one
-        if (foundSaved) modelSelect.value = saved;
-        else modelSelect.selectedIndex = 0;
+        // select saved, otherwise prefer GPT-5.2 if available, otherwise first
+        if (foundSaved) {
+          modelSelect.value = saved;
+        } else if (preferredOption) {
+          modelSelect.value = preferredOption.value;
+          try { localStorage.setItem(SELECTED_MODEL_KEY, modelSelect.value); } catch(e) {}
+        } else {
+          modelSelect.selectedIndex = 0;
+        }
         modelSelect.disabled = false;
         // persist on change
         modelSelect.addEventListener('change', () => {
