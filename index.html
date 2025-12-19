@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat con AI - Streaming</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f4f8;
+            margin: 0;
+            padding: 0;
+        }
+        .chat-container {
+            width: 100%;
+            max-width: 500px;
+            margin: 30px auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 80vh;
+        }
+        .chat-box {
+            height: 100%;
+            padding: 20px;
+            overflow-y: auto;
+            background-color: #e8f4f8;
+            flex-grow: 1;
+            border-bottom: 2px solid #ddd;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .message {
+            padding: 12px;
+            border-radius: 18px;
+            max-width: 80%;
+            word-wrap: break-word;
+            font-size: 16px;
+            line-height: 1.5;
+            transition: all 0.3s ease;
+        }
+        .user-message {
+            background-color: #d2f8c9;
+            align-self: flex-end;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+        }
+        .ai-message {
+            background-color: #f1f1f1;
+            align-self: flex-start;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+            white-space: pre-wrap;  /* Consente la visualizzazione corretta dei ritorni a capo */
+        }
+        .input-container {
+            display: flex;
+            padding: 15px;
+            background-color: #ffffff;
+            border-top: 2px solid #ddd;
+        }
+        .input-field {
+            width: 85%;
+            padding: 12px 18px;
+            border-radius: 30px;
+            border: 1px solid #ddd;
+            font-size: 16px;
+            outline: none;
+            transition: border-color 0.3s ease;
+        }
+        .input-field:focus {
+            border-color: #4CAF50;
+        }
+        .send-btn {
+            width: 15%;
+            background-color: #4CAF50;
+            border: none;
+            color: white;
+            padding: 14px;
+            border-radius: 30px;
+            cursor: pointer;
+            transition: background-color 0.3s ease;
+        }
+        .send-btn:hover {
+            background-color: #45a049;
+        }
+        .input-container button:disabled {
+            background-color: #ddd;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-box" id="chat-box">
+            <!-- I messaggi verranno inseriti qui -->
+        </div>
+        <div class="input-container">
+            <input type="text" id="user-input" class="input-field" placeholder="Scrivi un messaggio..." />
+            <button id="send-btn" class="send-btn">Invia</button>
+        </div>
+    </div>
+
+    <script src="https://js.puter.com/v2/"></script>
+    <script>
+        const chatBox = document.getElementById('chat-box');
+        const userInput = document.getElementById('user-input');
+        const sendBtn = document.getElementById('send-btn');
+
+        // Funzione per aggiungere o aggiornare i messaggi
+        function addMessage(content, type) {
+            const newMessage = document.createElement('div');
+            newMessage.classList.add('message');
+            if (type === 'user') {
+                newMessage.classList.add('user-message');
+            } else if (type === 'ai') {
+                newMessage.classList.add('ai-message');
+            }
+            newMessage.innerHTML = content;
+            chatBox.appendChild(newMessage);
+            chatBox.scrollTop = chatBox.scrollHeight; // Scrolla verso il basso
+        }
+
+        // Funzione per inviare il messaggio dell'utente
+        function sendMessage() {
+            const userMessage = userInput.value.trim();
+            if (userMessage === "") return;
+
+            // Aggiungi il messaggio dell'utente alla chat
+            addMessage(userMessage, 'user');
+            userInput.value = ''; // Pulisce il campo di input
+
+            // Aggiungi il messaggio dell'AI, ma inizialmente vuoto
+            const aiMessageContainer = document.createElement('div');
+            aiMessageContainer.classList.add('message', 'ai-message');
+            aiMessageContainer.textContent = 'Sto pensando...'; // Messaggio iniziale
+            chatBox.appendChild(aiMessageContainer);
+            chatBox.scrollTop = chatBox.scrollHeight; // Scrolla verso il basso
+
+            // Chiama l'API di Puter con il flusso di risposta
+            (async () => {
+                const resp = await puter.ai.chat(userMessage, { model: 'gpt-5-mini', stream: true });
+                let aiResponse = '';
+                for await (const part of resp) {
+                    aiResponse += part?.text || '';
+                    aiMessageContainer.textContent = aiResponse; // Aggiungi la risposta in tempo reale
+                    chatBox.scrollTop = chatBox.scrollHeight; // Scrolla verso il basso durante lo streaming
+                }
+            })().catch(error => {
+                console.error("Errore nell'API:", error);
+                aiMessageContainer.textContent = "Ops! Qualcosa è andato storto. Riprova più tardi.";
+            });
+        }
+
+        // Aggiungi l'evento di invio tramite il pulsante
+        sendBtn.addEventListener('click', sendMessage);
+
+        // Aggiungi l'evento di invio tramite il tasto "Enter"
+        userInput.addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+    </script>
+</body>
+</html>
